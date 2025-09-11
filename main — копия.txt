@@ -1,0 +1,108 @@
+import mysql.connector
+from mysql.connector import Error
+# ==============================
+# 1. Функция: Создание подключения
+# ==============================
+def create_connection():
+    """Создаёт подключение к базе newgen"""
+    try:
+        connection = mysql.connector.connect(
+            host='localhost',
+            user='root',
+            password='MySQLPass1488',
+            database='newgen'
+        )
+        if connection.is_connected():
+            print("✅ Подключение к базе 'newgen' установлено")
+            return connection
+    except Error as e:
+        print("❌ Ошибка подключения:", e)
+        return None
+
+# ==============================
+# 2. Функция: Выполнение запроса
+# ==============================
+def execute_query(connection, query):
+    """Выполняет SQL-запрос и возвращает список кортежей с данными"""
+    try:
+        cursor = connection.cursor()
+        cursor.execute(query)
+        result = cursor.fetchall()
+        column_names = [desc[0] for desc in cursor.description]  # Названия столбцов
+        cursor.close()
+        return column_names, result
+    except Error as e:
+        print("❌ Ошибка выполнения запроса:", e)
+        return None, None
+
+# ==============================
+# 3. Функция: Вывод результата красиво
+# ==============================
+def print_results(column_names, rows):
+    """Красиво выводит результат в консоль"""
+    if not rows:
+        print("📭 Нет данных для отображения")
+        return
+
+    # Определяем ширину столбцов
+    col_widths = [len(name) for name in column_names]
+    for row in rows:
+        for i, cell in enumerate(row):
+            cell_str = str(cell) if cell is not None else "—"
+            col_widths[i] = max(col_widths[i], len(cell_str))
+
+    # Печатаем заголовок
+    header = " | ".join(name.ljust(col_widths[i]) for i, name in enumerate(column_names))
+    separator = "-+-".join("-" * col_widths[i] for i in range(len(column_names)))
+    print("\n" + header)
+    print(separator)
+
+    # Печатаем строки
+    for row in rows:
+        formatted_row = []
+        for i, cell in enumerate(row):
+            cell_str = str(cell) if cell is not None else "—"
+            # Если это datetime — форматируем
+            if hasattr(cell, 'strftime'):
+                cell_str = cell.strftime("%Y-%m-%d %H:%M:%S")
+            formatted_row.append(cell_str.ljust(col_widths[i]))
+        print(" | ".join(formatted_row))
+
+    print(f"\n📊 Всего строк: {len(rows)}")
+
+# ==============================
+# 4. Главная функция
+# ==============================
+def main():
+    # Подключаемся к БД
+    connection = create_connection()
+    if not connection:
+        print("⛔ Не удалось подключиться к базе данных")
+        return
+
+    try:
+        # Выполняем запрос
+        query = """
+        SELECT worker_short_name, start_time, stop_time, duration_seconds 
+        FROM engine_sessions 
+        LIMIT 5000
+        """
+        columns, data = execute_query(connection, query)
+
+        if columns is not None and data is not None:
+            print_results(columns, data)
+        else:
+            print("⛔ Ошибка при выполнении запроса")
+
+    finally:
+        # Закрываем соединение
+        if connection.is_connected():
+            connection.close()
+            print("\n🔌 Соединение с MySQL закрыто.")
+
+# ==============================
+# Запуск программы
+# ==============================
+if __name__ == "__main__":
+    main()
+

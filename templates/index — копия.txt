@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>📊 Анализ сессий</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            display: flex;
+            gap: 30px;
+        }
+        .sidebar {
+            width: 250px;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .content {
+            flex: 1;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .autocomplete {
+            position: relative;
+            width: 100%;
+        }
+        input {
+            width: 100%;
+            padding: 12px;
+            font-size: 16px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        .autocomplete-items {
+            position: absolute;
+            border: 1px solid #d4d4d4;
+            border-top: none;
+            z-index: 99;
+            top: 100%;
+            left: 0;
+            right: 0;
+            max-height: 180px;
+            overflow-y: auto;
+            background: white;
+            border-radius: 0 0 4px 4px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+        .autocomplete-items div {
+            padding: 10px;
+            cursor: pointer;
+            background-color: #fff;
+            border-bottom: 1px solid #eee;
+        }
+        .autocomplete-items div:hover {
+            background-color: #f0f0f0;
+        }
+        .autocomplete-active {
+            background-color: #007bff !important;
+            color: #ffffff;
+        }
+        h2 {
+            margin-top: 0;
+            color: #333;
+        }
+        .form-group {
+            margin-bottom: 40px; /* 👈 Увеличенный отступ между полями */
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+            color: #555;
+        }
+    </style>
+</head>
+<body>
+    <h1>📈 Веб-интерфейс для анализа сессий</h1>
+    <div class="container">
+        <!-- Левая панель с двумя полями автодополнения -->
+        <div class="sidebar">
+            <div class="form-group">
+                <label for="workerInput">Выберите работника</label>
+                <div class="autocomplete">
+                    <input id="workerInput" type="text" placeholder="Начните вводить фамилию...">
+                    <div id="workerList" class="autocomplete-items"></div>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="routeInput">Выберите маршрутку</label>
+                <div class="autocomplete">
+                    <input id="routeInput" type="text" placeholder="Начните вводить название...">
+                    <div id="routeList" class="autocomplete-items"></div>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="machineInput">Выберите машинку</label>
+                <div class="autocomplete">
+                    <input id="machineInput" type="text" placeholder="Начните вводить инв. номер...">
+                    <div id="machineList" class="autocomplete-items"></div>
+                </div>
+            </div>
+
+            <p><small>Введите первые буквы — список отфильтруется. Кликните на пустое поле — увидите первые 5 вариантов.</small></p>
+        </div>
+
+        <!-- Правая панель — пока пустая -->
+        <div class="content">
+            <h2>📊 Графики и данные появятся здесь</h2>
+            <p>Выберите работника и/или маршрутку слева — данные обновятся автоматически.</p>
+            <div id="debug"></div>
+        </div>
+    </div>
+
+    <script>
+        // Функция инициализации автодополнения
+        function autocomplete(inp, arr) {
+            let currentFocus;
+
+            // 👇 НОВОЕ: показываем первые 5 элементов при фокусе на пустом поле
+            inp.addEventListener("focus", function(e) {
+                if (this.value === "") {
+                    showFirstFive();
+                }
+            });
+
+            // 👇 ОБНОВЛЕНО: теперь не закрываем список при вводе пустого текста
+            inp.addEventListener("input", function(e) {
+                let val = this.value.trim(); // 👈 Убираем пробелы
+                closeAllLists();
+
+                if (!val) {
+                    showFirstFive(); // 👈 Если пусто — снова показываем первые 5
+                    return false;
+                }
+
+                currentFocus = -1;
+                let a = document.createElement("DIV");
+                a.setAttribute("id", this.id + "autocomplete-list");
+                a.setAttribute("class", "autocomplete-items");
+                this.parentNode.appendChild(a);
+
+                let filtered = arr.filter(item =>
+                    item.toLowerCase().startsWith(val.toLowerCase())
+                );
+
+                for (let i = 0; i < filtered.length; i++) {
+                    let b = document.createElement("DIV");
+                    b.innerHTML = filtered[i];
+                    b.addEventListener("click", function(e) {
+                        inp.value = this.innerHTML;
+                        closeAllLists();
+                    });
+                    a.appendChild(b);
+                }
+            });
+
+            inp.addEventListener("keydown", function(e) {
+                let x = document.getElementById(this.id + "autocomplete-list");
+                if (x) x = x.getElementsByTagName("div");
+                if (e.keyCode == 40) { // стрелка вниз
+                    currentFocus++;
+                    addActive(x);
+                } else if (e.keyCode == 38) { // стрелка вверх
+                    currentFocus--;
+                    addActive(x);
+                } else if (e.keyCode == 13) { // Enter
+                    e.preventDefault();
+                    if (currentFocus > -1) {
+                        if (x) x[currentFocus].click();
+                    }
+                }
+            });
+
+            function showFirstFive() {
+                closeAllLists();
+                let a = document.createElement("DIV");
+                a.setAttribute("id", inp.id + "autocomplete-list");
+                a.setAttribute("class", "autocomplete-items");
+                inp.parentNode.appendChild(a);
+
+                let firstFive = arr.slice(0, 5);
+                for (let i = 0; i < firstFive.length; i++) {
+                    let b = document.createElement("DIV");
+                    b.innerHTML = firstFive[i];
+                    b.addEventListener("click", function(e) {
+                        inp.value = this.innerHTML;
+                        closeAllLists();
+                    });
+                    a.appendChild(b);
+                }
+            }
+
+            function addActive(x) {
+                if (!x) return false;
+                removeActive(x);
+                if (currentFocus >= x.length) currentFocus = 0;
+                if (currentFocus < 0) currentFocus = (x.length - 1);
+                x[currentFocus].classList.add("autocomplete-active");
+            }
+
+            function removeActive(x) {
+                for (let i = 0; i < x.length; i++) {
+                    x[i].classList.remove("autocomplete-active");
+                }
+            }
+
+            function closeAllLists(elmnt) {
+                let x = document.getElementsByClassName("autocomplete-items");
+                for (let i = 0; i < x.length; i++) {
+                    if (elmnt != x[i] && elmnt != inp) {
+                        x[i].parentNode.removeChild(x[i]);
+                    }
+                }
+            }
+
+            document.addEventListener("click", function (e) {
+                closeAllLists(e.target);
+            });
+        }
+
+        // Инициализация при загрузке страницы
+        document.addEventListener('DOMContentLoaded', function() {
+            const workers = {{ workers | tojson }};
+            const routes = {{ routes | tojson }};
+
+            autocomplete(document.getElementById("workerInput"), workers);
+            autocomplete(document.getElementById("routeInput"), routes);
+            autocomplete(document.getElementById("machineInput"), machines);
+
+            // Для отладки — логируем выбор
+            document.getElementById('workerInput').addEventListener('change', function() {
+                console.log('Выбран работник:', this.value);
+                document.getElementById('debug').innerText = 'Работник: ' + this.value;
+            });
+
+            document.getElementById('routeInput').addEventListener('change', function() {
+                console.log('Выбрана маршрутка:', this.value);
+                document.getElementById('debug').innerText += ' | Маршрутка: ' + this.value;
+            });
+        });
+    </script>
+</body>
+</html>

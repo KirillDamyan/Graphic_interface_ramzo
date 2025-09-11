@@ -83,3 +83,8 @@ ALTER TABLE worker_events
 ADD CONSTRAINT fk_worker_events_scanbox
 FOREIGN KEY (scanbox_id) REFERENCES scanbox(scanbox_id)
 ON DELETE SET NULL;
+
+ALTER TABLE sewing_machines
+ADD COLUMN last_tech_service DATETIME NULL COMMENT 'дата последнего техобслуживания';
+ALTER TABLE sewing_machines
+MODIFY COLUMN running_time DECIMAL(10,2) NULL COMMENT 'наработка в часах с даты последнего техобслуживания';
