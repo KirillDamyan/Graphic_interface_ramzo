@@ -58,7 +58,7 @@
 - **Backend**: Flask + MySQL Connector
 - **Автодополнение**: Реализовано без библиотек — работает на `startsWith()` и `focus`
 - **API**: `/api/events?worker=...&route=...&machine=...` — возвращает JSON для таблицы
-- **База данных**: Структура описана в [createBD_qwen.txt](createBD_qwen.txt)
+- **База данных**: Структура описана в [createBD_qwen.txt](Script_create_DB.sql)
 
 ---
 
