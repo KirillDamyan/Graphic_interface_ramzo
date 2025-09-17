@@ -2,7 +2,11 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>📊 Анализ сессий</title>
+    <title>📊 Scanbox — График тока по операциям</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@2.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.0/dist/chartjs-plugin-zoom.min.js"></script>
     <style>
         body {
             font-family: Arial, sans-serif;
@@ -27,6 +31,8 @@
             padding: 20px;
             border-radius: 8px;
             box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
         }
         .autocomplete {
             position: relative;
@@ -72,7 +78,7 @@
             color: #333;
         }
         .form-group {
-            margin-bottom: 40px; /* 👈 Увеличенный отступ между полями */
+            margin-bottom: 40px;
         }
         label {
             display: block;
@@ -80,12 +86,63 @@
             font-weight: bold;
             color: #555;
         }
+        #chartContainer {
+            flex: 1;
+            position: relative;
+            max-height: 600px;   /* <-- лимит */
+        }
+
+        #powerChart {
+            width: 100% !important;
+            height: 100% !important;
+            max-height: 600px;   /* <-- то же ограничение */
+        }
+        html, body {
+            overflow-x: hidden;
+            max-height: 100vh;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin: 8px 0;
+            font-size: 14px;
+        }
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+        .legend-blue {
+            background-color: rgba(30, 144, 255, 0.2);
+        }
+        .legend-line {
+            background-color: #007bff;
+        }
+        .zoom-controls {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 100;
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .zoom-btn {
+            margin: 0 5px;
+            padding: 5px 10px;
+            cursor: pointer;
+            border: 1px solid #ccc;
+            border-radius: 3px;
+            background: #f8f9fa;
+        }
     </style>
 </head>
 <body>
-    <h1>📈 Веб-интерфейс для анализа сессий</h1>
+    <h1>📈 Анализ тока швейной операции</h1>
     <div class="container">
-        <!-- Левая панель с двумя полями автодополнения -->
+        <!-- Левая панель -->
         <div class="sidebar">
             <div class="form-group">
                 <label for="workerInput">Выберите работника</label>
@@ -114,30 +171,63 @@
             <p><small>Введите первые буквы — список отфильтруется. Кликните на пустое поле — увидите первые 5 вариантов.</small></p>
         </div>
 
-        <!-- Правая панель — пока пустая -->
+        <!-- Правая панель: график -->
         <div class="content">
-            <h2>📊 Графики и данные появятся здесь</h2>
-            <p>Выберите работника и/или маршрутку слева — данные обновятся автоматически.</p>
-            <div id="debug"></div>
+            <h2>⚡ График тока за день</h2>
+            <p>Выберите работника слева — график загрузится автоматически.</p>
+            <div id="chartContainer">
+                <div class="zoom-controls">
+                    <button class="zoom-btn" onclick="zoomIn()">+</button>
+                    <button class="zoom-btn" onclick="zoomOut()">-</button>
+                    <button class="zoom-btn" onclick="resetZoom()">Сброс</button>
+                </div>
+                <canvas id="powerChart"></canvas>
+                <div id="debugInfo" style="margin-top: 10px; font-size: 12px; color: #666;">
+                    Статус: <span id="chartStatus">Загрузка...</span>
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="periodSelect">Период</label>
+                <select id="periodSelect" onchange="loadChart()">
+                    <option value="day">День</option>
+                    <option value="week">Неделя</option>
+                    <option value="month">Месяц</option>
+                </select>
+            </div>
+            <div style="margin-top: 20px;">
+                <div class="legend-item">
+                    <span class="legend-color legend-blue"></span>
+                    <span>Промежуток операции</span>
+                </div>
+                <div class="legend-item">
+                    <span class="legend-color legend-line"></span>
+                    <span>Средний ток (current_value_mean)</span>
+                </div>
+            </div>
         </div>
     </div>
 
-        <script>
-        // Функция инициализации автодополнения
-        function autocomplete(inp, arr) {
+    <script>
+        let powerChart = null;
+        // Проверка и регистрация адаптера дат
+        if (typeof ChartAdapter !== 'undefined') {
+            Chart.register(ChartAdapter);
+        } else {
+            console.warn('ChartAdapter не найден, возможно проблемы с датами');
+        }
+
+        function autocomplete(inp, arr, isMachines = false) {
             let currentFocus;
-            // 👇 НОВОЕ: показываем первые 5 элементов при фокусе на пустом поле
             inp.addEventListener("focus", function(e) {
                 if (this.value === "") {
                     showFirstFive();
                 }
             });
-            // 👇 ОБНОВЛЕНО: теперь не закрываем список при вводе пустого текста
             inp.addEventListener("input", function(e) {
-                let val = this.value.trim(); // 👈 Убираем пробелы
+                let val = this.value.trim();
                 closeAllLists();
                 if (!val) {
-                    showFirstFive(); // 👈 Если пусто — снова показываем первые 5
+                    showFirstFive();
                     return false;
                 }
                 currentFocus = -1;
@@ -145,15 +235,23 @@
                 a.setAttribute("id", this.id + "autocomplete-list");
                 a.setAttribute("class", "autocomplete-items");
                 this.parentNode.appendChild(a);
-                let filtered = arr.filter(item =>
-                    item.toLowerCase().startsWith(val.toLowerCase())
-                );
+
+                let filtered = arr.filter(item => {
+                    if (isMachines) {
+                        return item.displayName.toLowerCase().includes(val.toLowerCase()) ||
+                               item.number.toLowerCase().includes(val.toLowerCase());
+                    }
+                    return item.toLowerCase().includes(val.toLowerCase());
+                });
+
                 for (let i = 0; i < filtered.length; i++) {
                     let b = document.createElement("DIV");
-                    b.innerHTML = filtered[i];
+                    b.innerHTML = isMachines ? filtered[i].displayName : filtered[i];
+                    b.dataset.value = isMachines ? filtered[i].number : filtered[i];
                     b.addEventListener("click", function(e) {
-                        inp.value = this.innerHTML;
+                        inp.value = isMachines ? this.innerHTML : this.dataset.value;
                         closeAllLists();
+                        loadChart();
                     });
                     a.appendChild(b);
                 }
@@ -161,13 +259,13 @@
             inp.addEventListener("keydown", function(e) {
                 let x = document.getElementById(this.id + "autocomplete-list");
                 if (x) x = x.getElementsByTagName("div");
-                if (e.keyCode == 40) { // стрелка вниз
+                if (e.keyCode == 40) {
                     currentFocus++;
                     addActive(x);
-                } else if (e.keyCode == 38) { // стрелка вверх
+                } else if (e.keyCode == 38) {
                     currentFocus--;
                     addActive(x);
-                } else if (e.keyCode == 13) { // Enter
+                } else if (e.keyCode == 13) {
                     e.preventDefault();
                     if (currentFocus > -1) {
                         if (x) x[currentFocus].click();
@@ -187,6 +285,7 @@
                     b.addEventListener("click", function(e) {
                         inp.value = this.innerHTML;
                         closeAllLists();
+                        loadChart();
                     });
                     a.appendChild(b);
                 }
@@ -206,7 +305,7 @@
             function closeAllLists(elmnt) {
                 let x = document.getElementsByClassName("autocomplete-items");
                 for (let i = 0; i < x.length; i++) {
-                    if (elmnt != x[i] && elmnt != inp) {
+                    if (elmnt != x[i] && elmnt != machineInput) {
                         x[i].parentNode.removeChild(x[i]);
                     }
                 }
@@ -216,32 +315,432 @@
             });
         }
 
-        // Инициализация при загрузке страницы
+        function loadChart() {
+            const worker = document.getElementById('workerInput').value;
+            const route = document.getElementById('routeInput').value;
+            const machine = document.getElementById('machineInput').value;
+            const period = document.getElementById('periodSelect').value;
+
+            // Обновляем статус
+            document.getElementById('chartStatus').textContent = 'Загрузка данных...';
+            document.getElementById('chartStatus').style.color = '#007bff';
+
+            console.log(`DEBUG: Загрузка графика для: worker=${worker}, route=${route}, machine=${machine}, period=${period}`);
+
+            if (!worker) {
+                clearChart();
+                document.getElementById('chartStatus').textContent = 'Выберите работника';
+                document.getElementById('chartStatus').style.color = '#666';
+                return;
+            }
+
+            const url = `/api/power?worker=${encodeURIComponent(worker)}&route=${encodeURIComponent(route)}&machine=${encodeURIComponent(machine)}&period=${encodeURIComponent(period)}`;
+
+            fetch(url)
+                .then(response => response.json())
+                .then(data => {
+                    console.log("DEBUG: Данные получены:", data);
+
+                    if (!data.points || data.points.length === 0) {
+                        clearChart();
+                        showNoDataMessage();
+                        document.getElementById('chartStatus').textContent = 'Нет данных';
+                        document.getElementById('chartStatus').style.color = '#dc3545';
+                        return;
+                    }
+
+                    try {
+                        if (data.aggregated) {
+                            createAggregatedChart(data.points, data.period);
+                            document.getElementById('chartStatus').textContent = `Агрегированные данные (${data.period}), точек: ${data.points.length}`;
+                        } else {
+                            createDetailedChart(data.points, data.overlays);
+                            document.getElementById('chartStatus').textContent = `Детальные данные, точек: ${data.points.length}, операций: ${data.overlays.length}`;
+                        }
+                        document.getElementById('chartStatus').style.color = '#28a745';
+                    } catch (error) {
+                        console.error("Ошибка создания графика:", error);
+                        document.getElementById('chartStatus').textContent = 'Ошибка создания графика';
+                        document.getElementById('chartStatus').style.color = '#dc3545';
+                    }
+                })
+                .catch(error => {
+                    console.error('Ошибка загрузки данных:', error);
+                    document.getElementById('chartStatus').textContent = 'Ошибка загрузки данных';
+                    document.getElementById('chartStatus').style.color = '#dc3545';
+                });
+        }
+
+        function createAggregatedChart(points, period) {
+            const ctx = document.getElementById('powerChart').getContext('2d');
+            if (powerChart) powerChart.destroy();
+
+            // Преобразуем точки в правильный формат для Chart.js
+            const chartData = points.map(point => ({
+                x: new Date(point.x), // Преобразуем строку в Date объект
+                y: point.y
+            }));
+
+            powerChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    datasets: [{
+                        label: 'Средний ток',
+                        data: chartData, // Используем преобразованные данные
+                        borderColor: '#007bff',
+                        backgroundColor: 'rgba(0, 123, 255, 0.1)',
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.1,
+                        pointRadius: 4,
+                        pointBackgroundColor: '#007bff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    layout: {
+                        padding: {
+                            left: 10,
+                            right: 10,
+                            top: 10,
+                            bottom: 10
+                        }
+                    },
+                    interaction: {
+                        mode: 'index',
+                        intersect: false
+                    },
+                    scales: {
+                        x: {
+                            type: 'time',
+                            time: {
+                                unit: period === 'month' ? 'day' : 'hour',
+                                tooltipFormat: 'dd.MM.yyyy HH:mm',
+                                displayFormats: {
+                                    day: 'dd.MM',
+                                    hour: 'HH:mm'
+                                }
+                            },
+                            title: {
+                                display: true,
+                                text: 'Время'
+                            }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Ток, А'
+                            },
+                            grace: '5%',
+                            suggestedMin: 0,
+                            suggestedMax: function() {
+                                // Находим максимальное значение тока и добавляем 10%
+                                const maxValue = Math.max(...points.map(p => p.y));
+                                return maxValue * 1.1;
+                            }
+                        }
+                    },
+                    plugins: {
+                        zoom: {
+                            limits: {
+                                x: { min: 'original', max: 'original' }, // Ограничиваем масштабирование по X
+                                y: { min: 'original', max: 'original' }  // Ограничиваем масштабирование по Y
+                            },
+                            pan: {
+                                enabled: true,
+                                mode: 'xy',
+                                limits: {
+                                    x: { min: -100, max: 100 }, // Ограничиваем панорамирование
+                                    y: { min: -50, max: 50 }
+                                }
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const point = points[context.dataIndex]; // Берем исходную точку
+                                    let tooltip = `Средний: ${point.y.toFixed(3)} A`;
+                                    if (point.max && point.min) {
+                                        tooltip += ` (Макс: ${point.max.toFixed(3)} A, Мин: ${point.min.toFixed(3)} A)`;
+                                    }
+                                    return tooltip;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function createDetailedChart(points, overlays) {
+            const ctx = document.getElementById('powerChart').getContext('2d');
+            if (powerChart) powerChart.destroy();
+
+            // Преобразуем точки для детального графика
+            const chartData = points.map(point => ({
+                x: new Date(point.x), // Преобразуем строку в Date объект
+                y: point.y
+            }));
+
+            // Создаем график с правильной конфигурацией временной шкалы
+            powerChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    datasets: [{
+                        label: 'Средний ток',
+                        data: chartData,
+                        borderColor: '#007bff',
+                        backgroundColor: 'rgba(0, 123, 255, 0.1)',
+                        borderWidth: 2,
+                        fill: false,
+                        tension: 0.1, // Уменьшил tension для более точного отображения
+                        pointRadius: 3,
+                        pointBackgroundColor: '#007bff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false
+                    },
+                    scales: {
+                        x: {
+                            type: 'time',
+                            time: {
+                                unit: 'minute',
+                                tooltipFormat: 'HH:mm:ss',
+                                displayFormats: {
+                                    minute: 'HH:mm'
+                                }
+                            },
+                            title: {
+                                display: true,
+                                text: 'Время'
+                            },
+                            ticks: {
+                                autoSkip: true,
+                                maxRotation: 0,
+                                minRotation: 0
+                            }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Ток, А'
+                            },
+                            grace: '5%',
+                            suggestedMin: 0,
+                            suggestedMax: function() {
+                                // Находим максимальное значение тока и добавляем 10%
+                                const maxValue = Math.max(...points.map(p => p.y));
+                                return maxValue * 1.1;
+                            }
+                        }
+                    },
+                    plugins: {
+                        zoom: {
+                            limits: {
+                                x: { min: 'original', max: 'original' }, // Ограничиваем масштабирование по X
+                                y: { min: 'original', max: 'original' }  // Ограничиваем масштабирование по Y
+                            },
+                            pan: {
+                                enabled: true,
+                                mode: 'xy',
+                                limits: {
+                                    x: { min: -100, max: 100 }, // Ограничиваем панорамирование
+                                    y: { min: -50, max: 50 }
+                                }
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return `Ток: ${context.parsed.y.toFixed(3)} A`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            // Добавляем аннотации отдельно, после создания графика
+            if (overlays && overlays.length > 0) {
+                powerChart.options.plugins.annotation = {
+                    annotations: overlays.map((o, i) => ({
+                        type: 'box',
+                        xMin: new Date(o.start),
+                        xMax: new Date(o.end),
+                        yMin: 0,
+                        yMax: 1.1 * Math.max(...points.map(p => p.y)),
+                        backgroundColor: 'rgba(30, 144, 255, 0.15)',
+                        borderWidth: 1,
+                        borderColor: 'rgba(30, 144, 255, 0.5)',
+                        drawTime: 'beforeDatasetsDraw',
+                        label: {
+                            content: o.operation,
+                            enabled: true,
+                            position: 'top',
+                            color: 'rgba(0, 0, 0, 0.8)',
+                            font: { size: 12 },
+                            backgroundColor: 'rgba(255, 255, 255, 0.9)',
+                            borderRadius: 4,
+                            padding: 4
+                        }
+                    }))
+                };
+                powerChart.update();
+            }
+        }
+
+        function clearChart() {
+            if (powerChart) {
+                powerChart.destroy();
+                powerChart = null;
+            }
+
+            // Очищаем canvas
+            const canvas = document.getElementById('powerChart');
+            if (canvas) {
+                canvas.style.opacity = '0';
+                setTimeout(() => {
+                    const ctx = canvas.getContext('2d');
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    canvas.style.opacity = '1';
+                }, 100);
+            } else {
+                // Если canvas удален, создаем заново
+                const newCanvas = document.createElement('canvas');
+                newCanvas.id = 'powerChart';
+                document.getElementById('chartContainer').appendChild(newCanvas);
+            }
+        }
+
+        function showNoDataMessage() {
+            const ctx = document.getElementById('powerChart').getContext('2d');
+            ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+            ctx.font = '16px Arial';
+            ctx.fillStyle = '#666';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('Нет данных для выбранного работника', ctx.canvas.width / 2, ctx.canvas.height / 2);
+        }
+        function zoomIn() {
+            if (powerChart) {
+                powerChart.zoom(1.1);
+            }
+        }
+
+        function zoomOut() {
+            if (powerChart) {
+                powerChart.zoom(0.9);
+            }
+        }
+
+        function resetZoom() {
+            if (powerChart) {
+                powerChart.resetZoom();
+            }
+        }
         document.addEventListener('DOMContentLoaded', function() {
-            const workers = {{ workers | tojson }};
-            const routes = {{ routes | tojson }};
-            const machines = {{ machines | tojson }};  // 👈 ЭТОЙ СТРОКИ НЕ БЫЛО!
+            const workers = JSON.parse('{{ workers | tojson | safe }}');
+            const routes = JSON.parse('{{ routes | tojson | safe }}');
+            const machines = JSON.parse('{{ machines | safe }}');
+
+            console.log("DEBUG: Workers:", workers);
+            console.log("DEBUG: Routes:", routes);
+            console.log("DEBUG: Machines:", machines);
 
             autocomplete(document.getElementById("workerInput"), workers);
             autocomplete(document.getElementById("routeInput"), routes);
-            autocomplete(document.getElementById("machineInput"), machines); // 👈 И ЭТОЙ СТРОКИ НЕ БЫЛО!
+            // Для машинок используем специальную функцию
+            initMachineAutocomplete(machines);
 
-            // Для отладки — логируем выбор
-            document.getElementById('workerInput').addEventListener('change', function() {
-                console.log('Выбран работник:', this.value);
-                document.getElementById('debug').innerText = 'Работник: ' + this.value;
-            });
+            document.getElementById('workerInput').addEventListener('change', loadChart);
+            document.getElementById('routeInput').addEventListener('change', loadChart);
+            document.getElementById('machineInput').addEventListener('change', loadChart);
+            document.getElementById('periodSelect').addEventListener('change', loadChart);
 
-            document.getElementById('routeInput').addEventListener('change', function() {
-                console.log('Выбрана маршрутка:', this.value);
-                document.getElementById('debug').innerText += ' | Маршрутка: ' + this.value;
-            });
-
-            document.getElementById('machineInput').addEventListener('change', function() {
-                console.log('Выбрана машинка:', this.value);
-                document.getElementById('debug').innerText += ' | Машинка: ' + this.value;
-            });
+            //if (workers.length > 0) {
+            //    document.getElementById('workerInput').value = workers[0];
+            //   loadChart();
+            //}
+            document.getElementById('chartStatus').textContent = 'Выберите работника';
+            document.getElementById('chartStatus').style.color = '#666';
         });
+        // Специальная функция для автодополнения машинок
+        function initMachineAutocomplete(machines) {
+            const machineInput = document.getElementById("machineInput");
+            const machineList = document.getElementById("machineList");
+
+            machineInput.addEventListener("input", function(e) {
+                let val = this.value.trim().toLowerCase();
+                closeAllLists();
+
+                if (!val) {
+                    showFirstFiveMachines(machines);
+                    return false;
+                }
+
+                let filtered = machines.filter(machine =>
+                    machine.displayName.toLowerCase().includes(val) ||
+                    machine.number.toLowerCase().includes(val)
+                );
+
+                showMachineSuggestions(filtered);
+            });
+
+            machineInput.addEventListener("focus", function(e) {
+                if (this.value === "") {
+                    showFirstFiveMachines(machines);
+                }
+            });
+
+            function showFirstFiveMachines(machines) {
+                closeAllLists();
+                let a = document.createElement("DIV");
+                a.setAttribute("id", "machineInputautocomplete-list");
+                a.setAttribute("class", "autocomplete-items");
+                machineInput.parentNode.appendChild(a);
+
+                let firstFive = machines.slice(0, 5);
+                for (let machine of firstFive) {
+                    let b = document.createElement("DIV");
+                    b.innerHTML = machine.displayName;
+                    b.dataset.value = machine.number;
+                    b.addEventListener("click", function(e) {
+                        machineInput.value = machine.displayName;
+                        closeAllLists();
+                        loadChart();
+                    });
+                    a.appendChild(b);
+                }
+            }
+
+            function showMachineSuggestions(machines) {
+                closeAllLists();
+                let a = document.createElement("DIV");
+                a.setAttribute("id", "machineInputautocomplete-list");
+                a.setAttribute("class", "autocomplete-items");
+                machineInput.parentNode.appendChild(a);
+
+                for (let machine of machines) {
+                    let b = document.createElement("DIV");
+                    b.innerHTML = machine.displayName;
+                    b.dataset.value = machine.number;
+                    b.addEventListener("click", function(e) {
+                        machineInput.value = machine.displayName;
+                        closeAllLists();
+                        loadChart();
+                    });
+                    a.appendChild(b);
+                }
+            }
+        }
     </script>
 </body>
 </html>
