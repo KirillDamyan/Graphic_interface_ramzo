@@ -91,6 +91,7 @@ def api_routes():
 @app.route('/api/power')
 @app.route('/api/power')
 def api_power():
+    # oo1: API для выдачи графика тока
     worker = request.args.get('worker', '')
     route = request.args.get('route', '')
     machine = request.args.get('machine', '')
@@ -166,13 +167,16 @@ def api_power():
           AND we.event_type_id IN (3, 5)
           AND we.event_stop_time IS NOT NULL
         """
+        # oo3: SQL для агрегированных данных (не используется для всплесков)
     else:
         # Детальный запрос для дня
         query = """
         SELECT 
             ps.measure_time_start,
+            ps.measure_time_stop,
             ps.current_value_mean,
             we.barcode_data AS operation_code,
+            op.operation_name AS operation_name,
             we.event_start_time,
             we.event_stop_time,
             sm.machine_number,
@@ -187,9 +191,25 @@ def api_power():
           AND ps.measure_time_start < %s
           AND we.event_type_id IN (3, 5)
           AND we.event_stop_time IS NOT NULL
+          AND ps.measure_time_stop IS NOT NULL
         """
+        # oo4: SQL для событий measure_time_start/stop/current_value_mean
 
-    # Добавляем фильтры по маршрутке и машинке
+    # --- 1.  Достаём закрытые маршрутки (розовые полосы) --------------------
+    cursor.execute("""
+        SELECT we.event_start_time  AS route_start,
+               we.event_stop_time   AS route_end,
+               rs.route_name
+        FROM worker_events we
+        JOIN route_sheets rs ON we.barcode_data = rs.route_code
+        WHERE we.worker_id = (SELECT worker_id FROM workers WHERE worker_name = %s)
+          AND we.event_type_id = 4                      
+          AND we.event_start_time BETWEEN %s AND %s
+        ORDER BY route_start
+    """, (worker, time_start, time_end))
+    routes_rows = cursor.fetchall()
+
+    # --- 2.  Основной запрос за точками тока и операциями (ваш прежний) ------
     params = [worker, time_start, time_end]
 
     if route:
@@ -226,6 +246,7 @@ def api_power():
         # Обрабатываем результаты в зависимости от типа запроса
         if period in ['week', 'month']:
             # Обработка агрегированных данных
+            # oo5: Формирование points для агрегированных данных
             for row in rows:
                 day, hour, avg_current, max_current, min_current, operations, machine_number, machine_name = row
 
@@ -241,20 +262,29 @@ def api_power():
                 })
         else:
             # Обработка детальных данных
+            # oo6: Формирование points для событий (measure_time_start/stop/current_value_mean)
+            seen_overlays = set()
             for row in rows:
-                ts, mean, op_code, event_start, event_stop, machine_number, machine_name = row
+                ts_start, ts_stop, mean, op_code, op_name, event_start, event_stop, machine_number, machine_name = row
 
+                # Добавляем точку с полными данными для событий
                 points.append({
-                    "x": ts.isoformat() if hasattr(ts, 'isoformat') else str(ts),
-                    "y": float(mean) if mean is not None else 0
+                    "measure_time_start": ts_start.isoformat() if hasattr(ts_start, 'isoformat') else str(ts_start),
+                    "measure_time_stop": ts_stop.isoformat() if hasattr(ts_stop, 'isoformat') else str(ts_stop),
+                    "current_value_mean": float(mean) if mean is not None else 0,
+                    "x": ts_start.isoformat() if hasattr(ts_start, 'isoformat') else str(ts_start),  # для совместимости
+                    "y": float(mean) if mean is not None else 0  # для совместимости
                 })
 
                 if event_start and event_stop:
-                    overlays.append({
-                        "start": event_start.isoformat() if hasattr(event_start, 'isoformat') else str(event_start),
-                        "end": event_stop.isoformat() if hasattr(event_stop, 'isoformat') else str(event_stop),
-                        "operation": op_code or "Неизвестная операция"
-                    })
+                    key = (str(event_start), str(event_stop), op_name or op_code or "Неизвестная операция")
+                    if key not in seen_overlays:
+                        overlays.append({
+                            "start": event_start.isoformat() if hasattr(event_start, 'isoformat') else str(event_start),
+                            "end": event_stop.isoformat() if hasattr(event_stop, 'isoformat') else str(event_stop),
+                            "operation": op_name or op_code or "Неизвестная операция"
+                        })
+                        seen_overlays.add(key)
 
         print(f"DEBUG: Обработано точек: {len(points)}, промежутков: {len(overlays)}")
         if points:
@@ -265,9 +295,19 @@ def api_power():
         conn.close()
 
         # Для агрегированных данных возвращаем дополнительную информацию
+        def to_iso(val):
+            return val.isoformat() if hasattr(val, 'isoformat') else str(val)
+
         return jsonify({
             "points": points,
             "overlays": overlays,
+            "routes": [
+                {
+                    "route_start": to_iso(r[0]),
+                    "route_end": to_iso(r[1]),
+                    "route_name": r[2]
+                } for r in routes_rows
+            ],
             "aggregated": period in ['week', 'month'],
             "period": period
         })
@@ -276,6 +316,7 @@ def api_power():
         print(f"ERROR: Ошибка выполнения запроса: {e}")
         conn.close()
         return jsonify({"error": str(e)}), 500
+### oop1: конец API для выдачи графика тока
 
 if __name__ == '__main__':
     app.run(debug=True, host='0.0.0.0', port=5000)
