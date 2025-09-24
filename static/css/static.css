@@ -1,0 +1,8 @@
+/* новые цвета легенды */
+.legend-item { display:flex; align-items:center; margin:6px 0; font-size:14px; }
+.legend-color { width:16px; height:16px; margin-right:8px; border-radius:3px; }
+.autocomplete-items { position:absolute; border:1px solid #d4d4d4; z-index:99; background:#fff; max-height:180px; overflow-y:auto; width:100%; }
+.autocomplete-items div { padding:8px; cursor:pointer; }
+.autocomplete-items div:hover { background:#f0f0f0; }
+.zoom-controls { position:absolute; top:10px; right:10px; background:#fff; padding:6px; border-radius:4px; box-shadow:0 2px 4px rgba(0,0,0,.1); }
+#debugInfo { margin-top:8px; font-size:12px; color:#666; }

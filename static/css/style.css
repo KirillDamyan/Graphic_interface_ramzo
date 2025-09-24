@@ -1,0 +1,27 @@
+/* static/css/style.css */
+body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background: #f5f5f5; }
+.container { display: flex; gap: 30px; }
+.sidebar { width: 250px; background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,.1); }
+.content { flex: 1; background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,.1); display: flex; flex-direction: column; }
+.autocomplete { position: relative; width: 100%; }
+input { width: 100%; padding: 12px; font-size: 16px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+.autocomplete-items { position: absolute; border: 1px solid #d4d4d4; z-index: 99; background: #fff; max-height: 180px; overflow-y: auto; width: 100%; }
+.autocomplete-items div { padding: 8px; cursor: pointer; }
+.autocomplete-items div:hover { background: #f0f0f0; }
+.zoom-controls { position: absolute; top: 10px; right: 10px; background: #fff; padding: 6px; border-radius: 4px; box-shadow: 0 2px 4px rgba(0,0,0,.1); }
+#debugInfo { margin-top: 8px; font-size: 12px; color: #666; }
+.legend-item { display: flex; align-items: center; margin: 6px 0; font-size: 14px; }
+.legend-color { width: 16px; height: 16px; margin-right: 8px; border-radius: 3px; }
+/* жёстко фиксируем высоту области графика */
+#chartContainer {
+    position: relative;
+    height: 60vh;        /* 60 % высоты экрана – можно px: 500px */
+    max-height: 600px;   /* не выше 600 px */
+    min-height: 300px;   /* и не ниже 300 px */
+    overflow: hidden;    /* на всякий случай */
+}
+
+#powerChart {
+    width: 100% !important;
+    height: 100% !important;
+}
