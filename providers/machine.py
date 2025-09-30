@@ -123,9 +123,7 @@ class MachineProvider(DataProvider):
             }
             for r in cur.fetchall()
         ]
-        conn.close()
-
-        return {
+        dto = {
             "mode": "machine",
             "period": period,
             "timeStart": time_start.isoformat(),
@@ -139,3 +137,58 @@ class MachineProvider(DataProvider):
                 "failures": failures
             }
         }
+        # ========== текстовая статистика ==========
+        # 1. закрытые маршрутки
+        cur.execute("""
+            SELECT COUNT(DISTINCT we.barcode_data) AS cnt
+            FROM worker_events we
+            JOIN sewing_machines sm ON we.machine_id = sm.machine_id
+            JOIN route_sheets rs   ON we.barcode_data = rs.route_code
+            WHERE sm.machine_number = %s
+            AND we.event_start_time BETWEEN %s AND %s
+            AND we.event_type_id = %s
+            AND we.event_stop_time IS NOT NULL
+        """, (machine_number, time_start, time_end, END_ROUTE()))
+        routes_closed = cur.fetchone()['cnt'] or 0
+
+        # 2. закрытые операции
+        cur.execute("""
+            SELECT COUNT(*) AS cnt
+            FROM worker_events we
+            JOIN sewing_machines sm ON we.machine_id = sm.machine_id
+            WHERE sm.machine_number = %s
+            AND we.event_start_time BETWEEN %s AND %s
+            AND we.event_type_id = %s
+            AND we.event_stop_time IS NOT NULL
+        """, (machine_number, time_start, time_end, END_OP()))
+        ops_closed = cur.fetchone()['cnt'] or 0
+
+        # 3. суммарные часы тока
+        hours = self._total_sensor_time(cur,
+            "we.machine_id = (SELECT machine_id FROM sewing_machines WHERE machine_number = %s) "
+            "AND ps.measure_time_start BETWEEN %s AND %s",
+            (machine_number, time_start, time_end))
+
+        # 4. упаковываем stats
+        dto['stats'] = {
+            'Закрытых маршруток': routes_closed,
+            'Закрытых операций':  ops_closed,
+            'Часов работы (по току)': f'{hours:.2f}'
+        }
+        # ==========================================
+        conn.close()
+        return dto
+        # return {
+        #     "mode": "machine",
+        #     "period": period,
+        #     "timeStart": time_start.isoformat(),
+        #     "timeEnd": time_end.isoformat(),
+        #     "current": current,
+        #     "layers": {
+        #         "operations": operations,
+        #         "routes": routes,
+        #         "auth": auth,
+        #         "break": breaks,
+        #         "failures": failures
+        #     }
+        # }

@@ -2,6 +2,7 @@
 class ViewController {
   constructor() {
     this.builder = new ChartBuilder('powerChart');
+    this.statsPanel = new StatsPanel('statsPanel');
     this.urlWorkers = '/api/workers';
     this.urlRoutes  = '/api/routes';
     this.urlChart   = '/api/chart';
@@ -62,6 +63,9 @@ class ViewController {
       .then(r => r.json())
       .then(dto => {
         this.builder.build(dto);
+        statsPanel.render(dto.stats);
+        /* заставляем flex пересчитать высоту */
+        window.dispatchEvent(new Event('resize'));
         document.getElementById('chartStatus').textContent = `Готово (${dto.current.length} отрезков)`;
       })
       .catch(err => { console.error(err); document.getElementById('chartStatus').textContent = 'Ошибка загрузки'; });

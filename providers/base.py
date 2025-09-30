@@ -57,7 +57,7 @@ class DataProvider(ABC):
     # ---------- универсальное время ----------
     def _active_time_window(self, period: str, last_day: datetime) -> tuple[datetime, datetime]:
         if period == 'day':
-            start = last_day
+            start = last_day  - timedelta(hours=1)
             end   = start + timedelta(days=1)
         elif period == 'week':
             end   = last_day + timedelta(days=1)   # до 00:00 следующего дня
@@ -69,3 +69,14 @@ class DataProvider(ABC):
             start = last_day
             end   = start + timedelta(days=1)
         return start, end
+    def _total_sensor_time(self, cursor, where: str, params: tuple) -> float:
+        """суммарное время с power_sensor_data, часы"""
+        cursor.execute(f"""
+            SELECT SUM(TIMESTAMPDIFF(SECOND, measure_time_start, measure_time_stop))/3600.0 AS total_hours
+            FROM power_sensor_data ps
+            JOIN worker_events we ON ps.event_id = we.event_id
+            WHERE {where} AND we.event_stop_time IS NOT NULL
+        """, params)
+        # return float(cursor.fetchone()[0] or 0)
+        row = cursor.fetchone()
+        return float(row['total_hours'] if row and row['total_hours'] is not None else 0)

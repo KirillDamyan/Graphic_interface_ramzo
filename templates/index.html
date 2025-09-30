@@ -12,9 +12,11 @@
 
     <!-- наши модули -->
     <script src="{{ url_for('static', filename='js/chart-builder.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/stats-panel.js') }}"></script>
     <script src="{{ url_for('static', filename='js/view-controller.js') }}"></script>
 
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/stats-panel.css') }}">
 </head>
 <body>
     <h1>📈 Анализ тока швейной операции</h1>
@@ -77,10 +79,14 @@
             </div>
         </div>
     </div>
-
+    <!-- нижняя статистическая панель -->
+    <div id="statsPanel">
+        <p class="placeholder">Статистика появится после выбора объекта</p>
+    </div>
     <script>
         // инициализируем ViewController – он сам навесит обработчики и построит первый график
         const viewCtl = new ViewController();
+        const statsPanel = new StatsPanel('statsPanel');
     </script>
 </body>
 </html>

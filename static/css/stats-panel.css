@@ -1,0 +1,27 @@
+/* лёгкая табличка в нижней панели */
+.stats-table{
+    width:100%;
+    border-collapse:collapse;
+    font-size:14px;
+}
+.stats-table th,
+.stats-table td{
+    padding:4px 8px;
+    border:1px solid #e0e0e0;
+}
+.stats-table th{
+    background:#f0f0f0;
+    text-align:left;
+}
+.stats-bar{
+    height:6px;
+    background:#007bff;
+    border-radius:2px;
+}
+#statsPanel .placeholder {
+    margin: 0;
+    padding: 12px;
+    color: #777;
+    font-size: 14px;
+    text-align: center;
+}

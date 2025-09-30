@@ -142,22 +142,58 @@ class WorkerProvider(DataProvider):
                 "failures": failures
             }
         }
+            # --- текстовая статистика ---
+        cur.execute("""
+            SELECT COUNT(DISTINCT we.barcode_data) AS cnt
+            FROM worker_events we
+            JOIN workers w ON we.worker_id=w.worker_id
+            WHERE w.worker_name=%s AND we.event_start_time BETWEEN %s AND %s
+            AND we.event_type_id=%s AND we.event_stop_time IS NOT NULL
+        """, (worker_name, time_start, time_end, END_ROUTE()))
+        # routes_closed = cur.fetchone()[0]
+        row = cur.fetchone()
+        routes_closed = row['cnt'] if row else 0   
 
+        cur.execute("""
+            SELECT COUNT(*) AS cnt
+            FROM worker_events we
+            JOIN workers w ON we.worker_id=w.worker_id
+            WHERE w.worker_name=%s AND we.event_start_time BETWEEN %s AND %s
+            AND we.event_type_id=%s AND we.event_stop_time IS NOT NULL
+        """, (worker_name, time_start, time_end, END_OP()))
+        # ops_closed = cur.fetchone()[0]
+        row = cur.fetchone()
+        ops_closed = row['cnt'] if row else 0  
+
+        # hours = self._total_sensor_time(cur,
+        #     "w.worker_name=%s AND ps.measure_time_start BETWEEN %s AND %s",
+        #     (worker_name, time_start, time_end))
+        hours = self._total_sensor_time(cur,
+                "we.worker_id IN (SELECT worker_id FROM workers WHERE worker_name=%s) "
+                "AND ps.measure_time_start BETWEEN %s AND %s",
+                (worker_name, time_start, time_end))
+
+        dto['stats']={
+            'Закрытых маршруток': routes_closed,
+            'Закрытых операций': ops_closed,
+            'Часов за машинкой': f'{hours:.2f}'
+        }
         # ⬇️  ⬇️  ОТЛАДКА ПОСЛЕ dto  ⬇️  ⬇️
         print("CURRENT 3:", dto['current'][:3])
         print("FAILURES 3:", dto['layers']['failures'][:3])
         conn.close()
-        return {
-            "mode": "worker",
-            "period": period,
-            "timeStart": time_start.isoformat(),
-            "timeEnd": time_end.isoformat(),
-            "current": current,
-            "layers": {
-                "operations": operations,
-                "routes": routes,
-                "auth": auth,
-                "break": breaks,
-                "failures": failures
-            }
-        }
+        # return {
+        #     "mode": "worker",
+        #     "period": period,
+        #     "timeStart": time_start.isoformat(),
+        #     "timeEnd": time_end.isoformat(),
+        #     "current": current,
+        #     "layers": {
+        #         "operations": operations,
+        #         "routes": routes,
+        #         "auth": auth,
+        #         "break": breaks,
+        #         "failures": failures
+        #     }
+        # }
+        return dto 
