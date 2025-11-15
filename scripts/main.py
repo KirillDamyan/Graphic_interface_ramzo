@@ -84,6 +84,7 @@ def main():
 
     try:
         # Выполняем запрос
+        # #oldDB - OLD LOGIC: LEFT JOIN operations op ON we.barcode_data = op.operation_code
         query = """
         SELECT 
             w.worker_name,
@@ -95,8 +96,9 @@ def main():
         FROM worker_events we
         JOIN workers w ON we.worker_id = w.worker_id
         JOIN event_types et ON we.event_type_id = et.event_type_id
-        LEFT JOIN operations op ON we.barcode_data = op.operation_code
-        LEFT JOIN route_sheets rs ON op.route_id = rs.route_id
+        LEFT JOIN operation_link_route olr ON we.operation_link_route_id = olr.link_id
+        LEFT JOIN operations op ON olr.operation_id = op.operation_id
+        LEFT JOIN route_sheets rs ON olr.route_id = rs.route_id
         WHERE we.event_type_id = 5  -- только "закончил операцию" (уже обновлённые записи)
           AND we.event_stop_time IS NOT NULL
         ORDER BY we.event_start_time DESC

@@ -87,9 +87,22 @@ CREATE TABLE production_plan (
 
 ### Вариант 1: Миграция существующей БД (scanbox_db_v2)
 
-1. **Сделайте бэкап!**
-   ```sql
+1. **Сделайте бэкап через DBeaver:**
+   - Правой кнопкой на БД `scanbox_db_v2`
+   - Выберите **"Tools → Export Data"**
+   - Выберите **"SQL"** формат
+   - Сохраните как `backup_before_migration.sql`
+   
+   **Альтернативно через командную строку PowerShell:**
+   ```powershell
+   # Перейдите в папку проекта
+   cd "c:\Users\K.Damyan\YandexDisk\victoriyas_line\scanbox\repo\Graphic_interface"
+   
+   # Создайте бэкап
    mysqldump -u root -p scanbox_db_v2 > backup_before_migration.sql
+   
+   # Проверьте, что файл создался
+   dir backup_before_migration.sql
    ```
 
 2. **Откройте DBeaver**, подключитесь к БД `scanbox_db_v2`
@@ -101,9 +114,20 @@ CREATE TABLE production_plan (
 
 4. **Проверьте результат:**
    ```sql
+   USE scanbox_db_v2;
+   
+   -- Проверьте structure таблиц
    DESCRIBE operation_link_route;
    DESCRIBE operations;
    DESCRIBE production_plan;
+   
+   -- Убедитесь, что route_id удалён из operations
+   SHOW COLUMNS FROM operations LIKE 'route_id';
+   -- Должно вернуть: Empty set (пустой результат)
+   
+   -- Убедитесь, что созданы новые колонки
+   SHOW COLUMNS FROM production_plan LIKE 'operation_link_route_id';
+   -- Должно показать новую колонку
    ```
 
 5. **Обновите название БД** (опционально):
@@ -192,7 +216,10 @@ CREATE TABLE production_plan (
 
 Если что-то пошло не так:
 
-```bash
+```powershell
+# Перейдите в папку проекта
+cd "c:\Users\K.Damyan\YandexDisk\victoriyas_line\scanbox\repo\Graphic_interface"
+
 # Восстановление из бэкапа
 mysql -u root -p scanbox_db_v2 < backup_before_migration.sql
 ```

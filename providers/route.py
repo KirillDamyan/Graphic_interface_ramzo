@@ -1,7 +1,7 @@
 # providers/route.py
 from providers.base import DataProvider
-from db import get_db_connection
-from db_constants import END_ROUTE, END_OP, AUTH, LEFT, BROKEN
+from app.db import get_db_connection
+from app.db_constants import END_ROUTE, END_OP, AUTH, LEFT, BROKEN
 from datetime import datetime, timedelta
 from mysql.connector.cursor import MySQLCursorDict
 
@@ -11,16 +11,19 @@ class RouteProvider(DataProvider):
         cur = conn.cursor(cursor_class=MySQLCursorDict)
 
         # 1. последний активный день маршрутки
+        # #oldDB JOIN route_sheets rs ON we.barcode_data = rs.route_code
         last_active = self._last_active_day("""
             SELECT MAX(we.event_stop_time)
             FROM worker_events we
-            JOIN route_sheets rs ON we.barcode_data = rs.route_code
+            JOIN route_sheets rs ON SUBSTRING_INDEX(we.barcode_data, '.', -1) = rs.route_code
             WHERE rs.route_name = %s
               AND we.event_type_id = %s
+              AND we.barcode_data LIKE 'M.%'
         """, (route_name, END_ROUTE()))
         time_start, time_end = self._active_time_window(period, last_active)
 
         # 2. все проходы маршрутки в периоде
+        # #oldDB JOIN route_sheets rs ON we.barcode_data = rs.route_code
         cur.execute("""
             SELECT we.event_id,
                    we.event_start_time,
@@ -28,11 +31,12 @@ class RouteProvider(DataProvider):
                    we.worker_id,
                    w.worker_name
             FROM worker_events we
-            JOIN route_sheets rs ON we.barcode_data = rs.route_code
+            JOIN route_sheets rs ON SUBSTRING_INDEX(we.barcode_data, '.', -1) = rs.route_code
             JOIN workers w ON we.worker_id = w.worker_id
             WHERE rs.route_name = %s
               AND we.event_start_time BETWEEN %s AND %s
               AND we.event_type_id = %s
+              AND we.barcode_data LIKE 'M.%'
             ORDER BY we.event_start_time
         """, (route_name, time_start, time_end, END_ROUTE()))
         route_passes = cur.fetchall()
@@ -82,12 +86,14 @@ class RouteProvider(DataProvider):
             } for r in cur.fetchall()])
 
             # 4.2 операции
+            # #oldDB LEFT JOIN operations op ON we.barcode_data = op.operation_code
             cur.execute("""
                 SELECT we.event_start_time AS tStart,
                        we.event_stop_time  AS tEnd,
                        op.operation_name   AS label
                 FROM worker_events we
-                LEFT JOIN operations op ON we.barcode_data = op.operation_code
+                LEFT JOIN operation_link_route olr ON we.operation_link_route_id = olr.link_id
+                LEFT JOIN operations op ON olr.operation_id = op.operation_id
                 WHERE we.worker_id = %s
                   AND we.event_start_time >= %s
                   AND we.event_stop_time  <= %s
@@ -144,23 +150,26 @@ class RouteProvider(DataProvider):
             } for r in cur.fetchall()])
 
         # 5. агрегатная статистика (после цикла)
+        # #oldDB JOIN route_sheets rs ON we.barcode_data = rs.route_code
         cur.execute("""
             SELECT COUNT(*) AS cnt,
                    AVG(TIMESTAMPDIFF(SECOND, we.event_start_time, we.event_stop_time))/60 AS avg_min
             FROM worker_events we
-            JOIN route_sheets rs ON we.barcode_data = rs.route_code
+            JOIN route_sheets rs ON SUBSTRING_INDEX(we.barcode_data, '.', -1) = rs.route_code
             WHERE rs.route_name = %s
               AND we.event_start_time BETWEEN %s AND %s
               AND we.event_type_id = %s
               AND we.event_stop_time IS NOT NULL
+              AND we.barcode_data LIKE 'M.%'
         """, (route_name, time_start, time_end, END_ROUTE()))
         stat_row = cur.fetchone()
         cnt     = stat_row['cnt'] if stat_row else 0
         avg_min = float(stat_row['avg_min'] or 0)
 
         hours = self._total_sensor_time(cur,
-            "we.barcode_data = (SELECT route_code FROM route_sheets WHERE route_name = %s) "
-            "AND ps.measure_time_start BETWEEN %s AND %s",
+            "SUBSTRING_INDEX(we.barcode_data, '.', -1) = (SELECT route_code FROM route_sheets WHERE route_name = %s) "
+            "AND ps.measure_time_start BETWEEN %s AND %s "
+            "AND we.barcode_data LIKE 'M.%'",
             (route_name, time_start, time_end))
         avg_hours = hours / (cnt or 1)
 

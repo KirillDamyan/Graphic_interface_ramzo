@@ -1,5 +1,5 @@
 # db_constants.py
-from db import get_db_connection
+from .db import get_db_connection
 from mysql.connector.cursor import MySQLCursorDict
 class EventTypes:
     _mapping = None          # {"S.END_ROUTE": 4, "S.END_OP": 5, ...}
@@ -29,3 +29,9 @@ START_OP    = lambda: EventTypes.get('S.START_OP')
 AUTH        = lambda: EventTypes.get('S.AUTH')
 LEFT        = lambda: EventTypes.get('S.LEFT')
 BROKEN      = lambda: EventTypes.get('S.BROKEN')
+
+# Константы названий таблиц
+TBL_AUTH = 'auth_sessions'
+TBL_ROUTES = 'route_sessions'
+TBL_OPERATIONS = 'operation_sessions'
+TBL_CURRENTS = 'current_readings'

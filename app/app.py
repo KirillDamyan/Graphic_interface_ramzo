@@ -1,11 +1,23 @@
 # app.py
 from flask import Flask, render_template, jsonify, request
+import sys
+import os
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from providers.worker import WorkerProvider
 from providers.route  import RouteProvider
 from providers.machine import MachineProvider
+from .api.worker_stats import worker_stats_bp
 import json
 
-app = Flask(__name__)
+# Указываем правильные пути к templates и static папкам
+template_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'templates')
+static_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'static')
+
+app = Flask(__name__, template_folder=template_dir, static_folder=static_dir)
+
+# Регистрируем blueprint для статистики работников
+app.register_blueprint(worker_stats_bp)
 
 # ---------- единый провайдер-роутер ----------
 PROVIDERS = {
@@ -17,7 +29,7 @@ PROVIDERS = {
 # ---------- главная страница ----------
 @app.route('/')
 def index():
-    from db import get_db_connection
+    from .db import get_db_connection
     conn = get_db_connection()
     cur  = conn.cursor()
 
@@ -56,7 +68,7 @@ def api_chart():
 # ---------- вспомогательные API для автокомплита ----------
 @app.route('/api/workers')
 def api_workers():
-    from db import get_db_connection
+    from .db import get_db_connection
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("SELECT worker_name FROM workers ORDER BY worker_name")
@@ -69,7 +81,7 @@ def api_workers():
 
 @app.route('/api/routes')
 def api_routes():
-    from db import get_db_connection
+    from .db import get_db_connection
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("SELECT route_name FROM route_sheets ORDER BY route_name")
@@ -94,7 +106,7 @@ def api_routes():
 #     return jsonify(lst)
 @app.route('/api/machines')
 def api_machines():
-    from db import get_db_connection
+    from .db import get_db_connection
     # from flask import request, jsonify
 
     conn = get_db_connection()

@@ -1,7 +1,7 @@
 # providers/base.py
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
-from db import get_db_connection
+from app.db import get_db_connection
 
 class DataProvider(ABC):
     @abstractmethod

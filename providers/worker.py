@@ -1,7 +1,7 @@
 # providers/worker.py
 from providers.base import DataProvider
-from db import get_db_connection
-from db_constants import AUTH, END_OP, END_ROUTE, LEFT, BROKEN
+from app.db import get_db_connection
+from app.db_constants import AUTH, END_OP, END_ROUTE, LEFT, BROKEN
 from datetime import datetime, timedelta
 from mysql.connector.cursor import MySQLCursorDict
 
@@ -43,12 +43,14 @@ class WorkerProvider(DataProvider):
             "tEnd":   r['tEnd'].isoformat(),
             "value":  float(r['value'])} for r in cur.fetchall()]
 
-        # 3. завершённые операции (за ВСЁ время)
+        # 3. завершённые операции (за ВСЁ время) - НОВАЯ ЛОГИКА через operation_link_route
+        # #oldDB - OLD LOGIC: LEFT JOIN operations op ON we.barcode_data = op.operation_code
         cur.execute("""
             SELECT we.event_start_time, we.event_stop_time, op.operation_name
             FROM worker_events we
             JOIN workers w ON we.worker_id = w.worker_id
-            LEFT JOIN operations op ON we.barcode_data = op.operation_code
+            LEFT JOIN operation_link_route olr ON we.operation_link_route_id = olr.link_id
+            LEFT JOIN operations op ON olr.operation_id = op.operation_id
             WHERE w.worker_name = %s
             AND we.event_type_id = %s
             ORDER BY we.event_start_time
@@ -69,12 +71,13 @@ class WorkerProvider(DataProvider):
         # print(worker_name, END_OP())
         # print("OUPTUt:", operations)
         # # ←←← ВСТАВЛЯЕМ ОТЛАДКУ
-        # 4. завершенные маршрутки
+        # 4. завершенные маршрутки - НОВАЯ ЛОГИКА: barcode_data содержит M.XXXXX, route_code содержит XXXXX  
+        # #oldDB - OLD LOGIC: JOIN route_sheets rs ON we.barcode_data = rs.route_code
         cur.execute("""
             SELECT we.event_start_time, we.event_stop_time, rs.route_name
             FROM worker_events we
             JOIN workers w ON we.worker_id = w.worker_id
-            JOIN route_sheets rs ON we.barcode_data = rs.route_code
+            JOIN route_sheets rs ON SUBSTRING_INDEX(we.barcode_data, '.', -1) = rs.route_code
             WHERE w.worker_name = %s
               AND we.event_start_time BETWEEN %s AND %s
               AND we.event_type_id = %s
@@ -143,12 +146,14 @@ class WorkerProvider(DataProvider):
             }
         }
             # --- текстовая статистика ---
+        # #oldDB COUNT(DISTINCT we.barcode_data) для маршрутов
         cur.execute("""
-            SELECT COUNT(DISTINCT we.barcode_data) AS cnt
+            SELECT COUNT(DISTINCT SUBSTRING_INDEX(we.barcode_data, '.', -1)) AS cnt
             FROM worker_events we
             JOIN workers w ON we.worker_id=w.worker_id
             WHERE w.worker_name=%s AND we.event_start_time BETWEEN %s AND %s
             AND we.event_type_id=%s AND we.event_stop_time IS NOT NULL
+            AND we.barcode_data LIKE 'M.%'
         """, (worker_name, time_start, time_end, END_ROUTE()))
         # routes_closed = cur.fetchone()[0]
         row = cur.fetchone()
@@ -158,8 +163,11 @@ class WorkerProvider(DataProvider):
             SELECT COUNT(*) AS cnt
             FROM worker_events we
             JOIN workers w ON we.worker_id=w.worker_id
+            LEFT JOIN operation_link_route olr ON we.operation_link_route_id = olr.link_id
+            LEFT JOIN operations op ON olr.operation_id = op.operation_id
             WHERE w.worker_name=%s AND we.event_start_time BETWEEN %s AND %s
             AND we.event_type_id=%s AND we.event_stop_time IS NOT NULL
+            AND op.operation_id IS NOT NULL
         """, (worker_name, time_start, time_end, END_OP()))
         # ops_closed = cur.fetchone()[0]
         row = cur.fetchone()

@@ -1,7 +1,7 @@
 # providers/machine.py
 from providers.base import DataProvider
-from db import get_db_connection
-from db_constants import END_ROUTE, END_OP, AUTH, LEFT, BROKEN
+from app.db import get_db_connection
+from app.db_constants import END_ROUTE, END_OP, AUTH, LEFT, BROKEN
 from datetime import datetime, timedelta
 from mysql.connector.cursor import MySQLCursorDict
 
@@ -36,14 +36,16 @@ class MachineProvider(DataProvider):
         """, (machine_number, time_start, time_end))
         current = [{"tStart": r['tStart'].isoformat(), "tEnd": r['tEnd'].isoformat(), "value": float(r['value'])} for r in cur.fetchall()]
 
-        # 3. завершённые операции (5)
+        # 3. завершённые операции (5) - НОВАЯ ЛОГИКА через operation_link_route
+        # #oldDB - OLD LOGIC: LEFT JOIN operations op ON we.barcode_data = op.operation_code
         cur.execute("""
             SELECT we.event_start_time as tStart, 
                     we.event_stop_time as tEnd, 
                     op.operation_name as label
             FROM worker_events we
             JOIN sewing_machines sm ON we.machine_id = sm.machine_id
-            LEFT JOIN operations op ON we.barcode_data = op.operation_code
+            LEFT JOIN operation_link_route olr ON we.operation_link_route_id = olr.link_id
+            LEFT JOIN operations op ON olr.operation_id = op.operation_id
             JOIN workers w ON we.worker_id = w.worker_id
             WHERE sm.machine_number = %s
               AND we.event_start_time BETWEEN %s AND %s
@@ -59,17 +61,19 @@ class MachineProvider(DataProvider):
             for r in cur.fetchall()
         ]
 
-        # 4. завершённые маршрутки (4)
+        # 4. завершённые маршрутки (4) - НОВАЯ ЛОГИКА: barcode_data содержит M.XXXXX, route_code содержит XXXXX
+        # #oldDB - OLD LOGIC: JOIN route_sheets rs ON we.barcode_data = rs.route_code
         cur.execute("""
             SELECT we.event_start_time as tStart, 
                     we.event_stop_time as tEnd,
                     rs.route_name as label
             FROM worker_events we
             JOIN sewing_machines sm ON we.machine_id = sm.machine_id
-            JOIN route_sheets rs ON we.barcode_data = rs.route_code
+            JOIN route_sheets rs ON SUBSTRING_INDEX(we.barcode_data, '.', -1) = rs.route_code
             WHERE sm.machine_number = %s
               AND we.event_start_time BETWEEN %s AND %s
               AND we.event_type_id = %s
+              AND we.barcode_data LIKE 'M.%'
             ORDER BY we.event_start_time
         """, (machine_number, time_start, time_end, END_ROUTE()))
         routes = [{"tStart": r['tStart'].isoformat(), "tEnd": r['tEnd'].isoformat(), "label": r['label']} for r in cur.fetchall()]
@@ -138,12 +142,13 @@ class MachineProvider(DataProvider):
             }
         }
         # ========== текстовая статистика ==========
-        # 1. закрытые маршрутки
+        # 1. закрытые маршрутки - НОВАЯ ЛОГИКА
+        # #oldDB - OLD LOGIC: JOIN route_sheets rs ON we.barcode_data = rs.route_code
         cur.execute("""
             SELECT COUNT(DISTINCT we.barcode_data) AS cnt
             FROM worker_events we
             JOIN sewing_machines sm ON we.machine_id = sm.machine_id
-            JOIN route_sheets rs   ON we.barcode_data = rs.route_code
+            JOIN route_sheets rs ON SUBSTRING_INDEX(we.barcode_data, '.', -1) = rs.route_code
             WHERE sm.machine_number = %s
             AND we.event_start_time BETWEEN %s AND %s
             AND we.event_type_id = %s

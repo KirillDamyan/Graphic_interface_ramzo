@@ -8,7 +8,7 @@ def get_db_connection():
             host='localhost',
             user='root',
             password='MySQLPass1488',
-            database='scanbox_db',
+            database='scanbox_db_v2',
             use_pure=True
         )
     except Error as e:

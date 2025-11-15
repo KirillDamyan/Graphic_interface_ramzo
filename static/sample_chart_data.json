@@ -1,0 +1,12 @@
+{
+  "chartData": [
+    {"x": "MCH-003", "y": 9786.0, "color": "#4ecdc4"},
+    {"x": "MCH-001", "y": 9102.0, "color": "#4ecdc4"},
+    {"x": "MCH-002", "y": 8320.0, "color": "#4ecdc4"}
+  ],
+  "title": "Время работы машин с последнего ТО",
+  "xAxisLabel": "Номер машины",
+  "yAxisLabel": "Время работы (часы)",
+  "selectedMachineId": null,
+  "totalMachines": 3
+}
